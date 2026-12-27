@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniCord — Чат для друзей</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --bg-servers: #1e1f22;
+    --bg-channels: #2b2d31;
+    --bg-chat: #313338;
+    --bg-input: #383a40;
+    --bg-hover: #35373c;
+    --bg-active: #404249;
+    --text-normal: #dbdee1;
+    --text-muted: #949ba4;
+    --text-header: #f2f3f5;
+    --accent: #5865f2;
+    --accent-hover: #4752c4;
+    --green: #23a55a;
+    --red: #da373c;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+  body { background: var(--bg-chat); color: var(--text-normal); height: 100vh; display: flex; overflow: hidden; user-select: none; }
+
+  .servers {
+    width: 72px; background: var(--bg-servers); display: flex; flex-direction: column;
+    align-items: center; padding: 12px 0; gap: 8px; flex-shrink: 0;
+  }
+  .server-icon {
+    width: 48px; height: 48px; border-radius: 50%; background: var(--bg-chat);
+    display: flex; align-items: center; justify-content: center; font-weight: bold;
+    color: var(--text-header); cursor: pointer; transition: 0.2s; font-size: 18px; position: relative;
+  }
+  .server-icon:hover, .server-icon.active { border-radius: 16px; background: var(--accent); color: #fff; }
+  .server-divider { width: 32px; height: 2px; background: #35363c; border-radius: 1px; }
+  .server-add { color: var(--green); font-size: 24px; }
+  .server-add:hover { background: var(--green); color: #fff; }
+
+  .channels-sidebar {
+    width: 240px; background: var(--bg-channels); display: flex; flex-direction: column; flex-shrink: 0;
+  }
+  .server-header {
+    height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+    font-weight: bold; color: var(--text-header); border-bottom: 1px solid #1f2023; box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+  }
+  .channels-list { flex: 1; padding: 12px 8px; overflow-y: auto; }
+  .category {
+    font-size: 12px; font-weight: bold; color: var(--text-muted); text-transform: uppercase;
+    padding: 12px 8px 4px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .channel {
+    padding: 6px 8px; border-radius: 4px; color: var(--text-muted); cursor: pointer;
+    display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-size: 15px;
+  }
+  .channel:hover { background: var(--bg-hover); color: var(--text-normal); }
+  .channel.active { background: var(--bg-active); color: var(--text-header); font-weight: 500; }
+  .voice-users { padding-left: 24px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+  .voice-user { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-normal); padding: 3px 6px; border-radius: 4px; }
+  .voice-user .avatar-sm { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; }
+
+  .connection-panel {
+    background: #232428; padding: 8px 10px; border-top: 1px solid #1e1f22; display: flex; flex-direction: column; gap: 6px;
+  }
+  .voice-status {
+    display: none; align-items: center; justify-content: space-between; color: var(--green);
+    font-size: 12px; font-weight: bold; padding-bottom: 6px; border-bottom: 1px solid #2e3035;
+  }
+  .voice-status.connected { display: flex; }
+  .user-panel { display: flex; align-items: center; justify-content: space-between; }
+  .user-info { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px; border-radius: 4px; }
+  .user-info:hover { background: var(--bg-hover); }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 50%; background: var(--accent);
+    display: flex; align-items: center; justify-content: center; font-weight: bold; color: #fff; position: relative;
+  }
+  .status-dot {
+    width: 10px; height: 10px; border-radius: 50%; background: var(--green);
+    position: absolute; bottom: -1px; right: -1px; border: 2px solid #232428;
+  }
+  .user-name { font-size: 14px; font-weight: 600; color: var(--text-header); }
+  .user-tag { font-size: 11px; color: var(--text-muted); }
+  .controls { display: flex; gap: 4px; }
+  .icon-btn {
+    background: none; border: none; color: var(--text-muted); width: 32px; height: 32px;
+    border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px;
+  }
+  .icon-btn:hover { background: var(--bg-hover); color: var(--text-normal); }
+  .icon-btn.muted { color: var(--red); }
+
+  .main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .chat-header {
+    height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid #1f2023; box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+  }
+  .chat-title { display: flex; align-items: center; gap: 8px; font-weight: bold; color: var(--text-header); }
+  .invite-box { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    background: var(--accent); color: #fff; border: none; padding: 6px 12px;
+    border-radius: 4px; font-size: 13px; font-weight: 500; cursor: pointer; transition: 0.15s;
+  }
+  .btn:hover { background: var(--accent-hover); }
+  .btn-secondary { background: #4e5058; }
+  .btn-secondary:hover { background: #6d6f78; }
+
+  .chat-body { flex: 1; display: flex; overflow: hidden; }
+  .messages-container { flex: 1; display: flex; flex-direction: column; }
+  .messages { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; user-select: text; }
+  .message { display: flex; gap: 12px; }
+  .message:hover { background: rgba(0,0,0,0.06); margin: 0 -16px; padding: 2px 16px; }
+  .msg-content { display: flex; flex-direction: column; gap: 2px; }
+  .msg-header { display: flex; align-items: baseline; gap: 8px; }
+  .msg-author { font-weight: 600; color: var(--text-header); font-size: 15px; }
+  .msg-time { font-size: 11px; color: var(--text-muted); }
+  .msg-text { font-size: 15px; line-height: 1.35; color: var(--text-normal); word-break: break-word; }
+  .system-msg { color: var(--text-muted); font-size: 13px; font-style: italic; padding: 4px 0; }
+
+  .input-area { padding: 0 16px 20px; }
+  .input-wrapper {
+    background: var(--bg-input); border-radius: 8px; padding: 10px 16px; display: flex; align-items: center; gap: 10px;
+  }
+  .input-wrapper input {
+    flex: 1; background: none; border: none; color: var(--text-normal); font-size: 15px; outline: none;
+  }
+
+  .members-sidebar {
+    width: 220px; background: var(--bg-channels); padding: 16px 12px; overflow-y: auto; flex-shrink: 0;
+  }
+  .members-title { font-size: 12px; font-weight: bold; color: var(--text-muted); text-transform: uppercase; margin-bottom: 10px; }
+  .member-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 4px; margin-bottom: 2px; }
+  .member-item:hover { background: var(--bg-hover); }
+
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: none;
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--bg-chat); padding: 24px; border-radius: 8px; width: 420px; max-width: 90%;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4); display: flex; flex-direction: column; gap: 14px;
+  }
+  .modal h3 { color: var(--text-header); }
+  .modal p { font-size: 14px; color: var(--text-muted); line-height: 1.4; }
+  .modal input {
+    background: var(--bg-servers); border: 1px solid #1e1f22; color: var(--text-normal);
+    padding: 10px; border-radius: 4px; font-size: 14px; outline: none; width: 100%;
+  }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+  <div class="servers">
+    <div class="server-icon active" title="Главная комната">MC</div>
+    <div class="server-divider"></div>
+    <div class="server-icon server-add" title="Подключиться к другу" onclick="openConnectModal()">+</div>
+  </div>
+
+  <div class="channels-sidebar">
+    <div class="server-header">
+      <span>Комната друзей</span>
+    </div>
+
+    <div class="channels-list">
+      <div class="category">Текстовые каналы</div>
+      <div class="channel active" data-channel="основной" onclick="switchChannel('основной')">
+        <span>#</span> основной
+      </div>
+      <div class="channel" data-channel="мемы-и-клипы" onclick="switchChannel('мемы-и-клипы')">
+        <span>#</span> мемы-и-клипы
+      </div>
+      <div class="channel" data-channel="игры" onclick="switchChannel('игры')">
+        <span>#</span> игры
+      </div>
+
+      <div class="category">Голосовые каналы</div>
+      <div class="channel" id="voiceBtn" onclick="toggleVoice()">
+        <span>🔊</span> Общий голосовой
+      </div>
+      <div class="voice-users" id="voiceUsersList"></div>
+    </div>
+
+    <div class="connection-panel">
+      <div class="voice-status" id="voiceStatus">
+        <span>🟢 Голосовая связь</span>
+        <button class="icon-btn muted" title="Отключиться" onclick="leaveVoice()">📞</button>
+      </div>
+      <div class="user-panel">
+        <div class="user-info" onclick="changeName()" title="Нажмите, чтобы сменить ник">
+          <div class="avatar" id="myAvatar">Я<div class="status-dot"></div></div>
+          <div>
+            <div class="user-name" id="myName">Игрок</div>
+            <div class="user-tag" id="myPeerId">Подключение...</div>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="icon-btn" id="muteBtn" title="Микрофон" onclick="toggleMute()">🎤</button>
+          <button class="icon-btn" title="Подключиться по ID" onclick="openConnectModal()">🔗</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="main-area">
+    <div class="chat-header">
+      <div class="chat-title">
+        <span style="color: var(--text-muted); font-size: 20px;">#</span>
+        <span id="currentChannelTitle">основной</span>
+      </div>
+      <div class="invite-box">
+        <button class="btn btn-secondary" onclick="openConnectModal()">Войти по коду</button>
+        <button class="btn" onclick="copyInvite()">Скопировать мой ID</button>
+      </div>
+    </div>
+
+    <div class="chat-body">
+      <div class="messages-container">
+        <div class="messages" id="messagesBox"></div>
+        <div class="input-area">
+          <div class="input-wrapper">
+            <input type="text" id="msgInput" placeholder="Написать в #основной..." onkeypress="if(event.key==='Enter') sendMessage()">
+            <button class="btn" onclick="sendMessage()">Отправить</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="members-sidebar">
+        <div class="members-title">В сети — <span id="onlineCount">1</span></div>
+        <div id="membersList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="connectModal">
+    <div class="modal">
+      <h3>Подключиться к комнате друга</h3>
+      <p>Вставь ID друга, чтобы объединить ваши чаты и голосовой канал. Либо отправь свой ID другу.</p>
+      <input type="text" id="friendIdInput" placeholder="Например: mc-a8f92k">
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeConnectModal()">Отмена</button>
+        <button class="btn" onclick="connectToFriend()">Подключиться</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="audioContainer" style="display:none;"></div>
+
+<script>
+  let myName = localStorage.getItem('mc_name') || 'Друг_' + Math.floor(100 + Math.random() * 900);
+  let myId = '';
+  let currentChannel = 'основной';
+  let connections = {};
+  let peersInfo = {};
+  let messagesHistory = { 'основной': [], 'мемы-и-клипы': [], 'игры': [] };
+
+  let localStream = null;
+  let inVoice = false;
+  let isMuted = false;
+  let activeCalls = {};
+
+  const randomShortId = 'mc-' + Math.random().toString(36).substring(2, 8);
+  const peer = new Peer(randomShortId);
+
+  peer.on('open', id => {
+    myId = id;
+    document.getElementById('myPeerId').textContent = id;
+    updateMyUI();
+    addSystemMessage('основной', `Добро пожаловать, ${myName}! Нажми «Скопировать мой ID» и скинь другу, чтобы он подключился.`);
+  });
+
+  peer.on('connection', conn => {
+    setupDataConnection(conn);
+  });
+
+  peer.on('call', call => {
+    if (inVoice && localStream) {
+      call.answer(localStream);
+      setupMediaCall(call);
+    }
+  });
+
+  function setupDataConnection(conn) {
+    conn.on('open', () => {
+      connections[conn.peer] = conn;
+      conn.send({
+        type: 'intro',
+        name: myName,
+        inVoice: inVoice,
+        knownPeers: Object.keys(connections)
+      });
+    });
+
+    conn.on('data', data => {
+      if (data.type === 'intro') {
+        const isNew = !peersInfo[conn.peer];
+        peersInfo[conn.peer] = { name: data.name, inVoice: data.inVoice };
+        if (isNew) addSystemMessage(currentChannel, `${data.name} присоединился к комнате.`);
+        renderMembers();
+        renderVoiceUsers();
+
+        if (data.knownPeers) {
+          data.knownPeers.forEach(pId => {
+            if (pId !== myId && !connections[pId]) {
+              const newConn = peer.connect(pId);
+              setupDataConnection(newConn);
+            }
+          });
+        }
+        if (inVoice && data.inVoice && !activeCalls[conn.peer]) {
+          callPeer(conn.peer);
+        }
+      }
+
+      if (data.type === 'chat') {
+        saveAndRenderMessage(data.channel, data.author, data.text, data.time);
+      }
+
+      if (data.type === 'voice-state') {
+        if (peersInfo[conn.peer]) {
+          peersInfo[conn.peer].inVoice = data.inVoice;
+          renderVoiceUsers();
+          if (inVoice && data.inVoice && !activeCalls[conn.peer]) {
+            callPeer(conn.peer);
+          }
+        }
+      }
+
+      if (data.type === 'rename') {
+        if (peersInfo[conn.peer]) {
+          peersInfo[conn.peer].name = data.name;
+          renderMembers();
+          renderVoiceUsers();
+        }
+      }
+    });
+
+    conn.on('close', () => {
+      const leftName = peersInfo[conn.peer]?.name || 'Участник';
+      delete connections[conn.peer];
+      delete peersInfo[conn.peer];
+      if (activeCalls[conn.peer]) {
+        activeCalls[conn.peer].close();
+        delete activeCalls[conn.peer];
+      }
+      addSystemMessage(currentChannel, `${leftName} вышел из сети.`);
+      renderMembers();
+      renderVoiceUsers();
+    });
+  }
+
+  function broadcast(payload) {
+    Object.values(connections).forEach(conn => {
+      if (conn.open) conn.send(payload);
+    });
+  }
+
+  function switchChannel(channelName) {
+    currentChannel = channelName;
+    document.querySelectorAll('.channel[data-channel]').forEach(el => {
+      el.classList.toggle('active', el.dataset.channel === channelName);
+    });
+    document.getElementById('currentChannelTitle').textContent = channelName;
+    document.getElementById('msgInput').placeholder = `Написать в #${channelName}...`;
+    renderMessages();
+  }
+
+  function sendMessage() {
+    const input = document.getElementById('msgInput');
+    const text = input.value.trim();
+    if (!text) return;
+
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    saveAndRenderMessage(currentChannel, myName, text, time);
+    broadcast({ type: 'chat', channel: currentChannel, author: myName, text, time });
+    input.value = '';
+  }
+
+  function saveAndRenderMessage(channel, author, text, time) {
+    if (!messagesHistory[channel]) messagesHistory[channel] = [];
+    messagesHistory[channel].push({ author, text, time, system: false });
+    if (channel === currentChannel) renderMessages();
+  }
+
+  function addSystemMessage(channel, text) {
+    if (!messagesHistory[channel]) messagesHistory[channel] = [];
+    messagesHistory[channel].push({ text, system: true });
+    if (channel === currentChannel) renderMessages();
+  }
+
+  function renderMessages() {
+    const box = document.getElementById('messagesBox');
+    box.innerHTML = '';
+    (messagesHistory[currentChannel] || []).forEach(m => {
+      if (m.system) {
+        const div = document.createElement('div');
+        div.className = 'system-msg';
+        div.textContent = '• ' + m.text;
+        box.appendChild(div);
+      } else {
+        const div = document.createElement('div');
+        div.className = 'message';
+        div.innerHTML = `
+          <div class="avatar">${m.author[0].toUpperCase()}</div>
+          <div class="msg-content">
+            <div class="msg-header">
+              <span class="msg-author">${escapeHtml(m.author)}</span>
+              <span class="msg-time">${m.time}</span>
+            </div>
+            <div class="msg-text">${escapeHtml(m.text)}</div>
+          </div>
+        `;
+        box.appendChild(div);
+      }
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function toggleVoice() {
+    if (inVoice) return;
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      inVoice = true;
+      document.getElementById('voiceStatus').classList.add('connected');
+      document.getElementById('voiceBtn').classList.add('active');
+      broadcast({ type: 'voice-state', inVoice: true });
+      renderVoiceUsers();
+
+      Object.entries(peersInfo).forEach(([pId, info]) => {
+        if (info.inVoice) callPeer(pId);
+      });
+    } catch (err) {
+      alert('Не удалось получить доступ к микрофону. Убедись, что сайт открыт через HTTPS и микрофон разрешён.');
+    }
+  }
+
+  function leaveVoice() {
+    inVoice = false;
+    if (localStream) {
+      localStream.getTracks().forEach(t => t.stop());
+      localStream = null;
+    }
+    Object.values(activeCalls).forEach(call => call.close());
+    activeCalls = {};
+    document.getElementById('voiceStatus').classList.remove('connected');
+    document.getElementById('voiceBtn').classList.remove('active');
+    broadcast({ type: 'voice-state', inVoice: false });
+    renderVoiceUsers();
+  }
+
+  function callPeer(peerId) {
+    if (!localStream || activeCalls[peerId]) return;
+    const call = peer.call(peerId, localStream);
+    setupMediaCall(call);
+  }
+
+  function setupMediaCall(call) {
+    activeCalls[call.peer] = call;
+    call.on('stream', remoteStream => {
+      let audio = document.getElementById('audio-' + call.peer);
+      if (!audio) {
+        audio = document.createElement('audio');
+        audio.id = 'audio-' + call.peer;
+        audio.autoplay = true;
+        document.getElementById('audioContainer').appendChild(audio);
+      }
+      audio.srcObject = remoteStream;
+    });
+    call.on('close', () => {
+      const audio = document.getElementById('audio-' + call.peer);
+      if (audio) audio.remove();
+      delete activeCalls[call.peer];
+    });
+  }
+
+  function toggleMute() {
+    isMuted = !isMuted;
+    const btn = document.getElementById('muteBtn');
+    btn.classList.toggle('muted', isMuted);
+    btn.textContent = isMuted ? '🔇' : '🎤';
+    if (localStream) {
+      localStream.getAudioTracks().forEach(t => t.enabled = !isMuted);
+    }
+  }
+
+  function renderMembers() {
+    const list = document.getElementById('membersList');
+    const all = [{ name: myName + ' (Вы)' }, ...Object.values(peersInfo)];
+    document.getElementById('onlineCount').textContent = all.length;
+
+    list.innerHTML = all.map(u => `
+      <div class="member-item">
+        <div class="avatar" style="width:28px;height:28px;font-size:13px;">
+          ${u.name[0].toUpperCase()}
+          <div class="status-dot"></div>
+        </div>
+        <div class="user-name" style="font-size:14px;">${escapeHtml(u.name)}</div>
+      </div>
+    `).join('');
+  }
+
+  function renderVoiceUsers() {
+    const list = document.getElementById('voiceUsersList');
+    const voiceMembers = [];
+    if (inVoice) voiceMembers.push(myName);
+    Object.values(peersInfo).forEach(u => {
+      if (u.inVoice) voiceMembers.push(u.name);
+    });
+
+    list.innerHTML = voiceMembers.map(name => `
+      <div class="voice-user">
+        <div class="avatar-sm">${name[0].toUpperCase()}</div>
+        <span>${escapeHtml(name)}</span>
+      </div>
+    `).join('');
+  }
+
+  function updateMyUI() {
+    document.getElementById('myName').textContent = myName;
+    document.getElementById('myAvatar').childNodes[0].textContent = myName[0].toUpperCase();
+    renderMembers();
+    renderVoiceUsers();
+  }
+
+  function changeName() {
+    const newName = prompt('Введи новый никнейм:', myName);
+    if (newName && newName.trim()) {
+      myName = newName.trim();
+      localStorage.setItem('mc_name', myName);
+      updateMyUI();
+      broadcast({ type: 'rename', name: myName });
+    }
+  }
+
+  function copyInvite() {
+    if (!myId) return;
+    navigator.clipboard.writeText(myId);
+    alert(`Твой ID скопирован: ${myId}
+Отправь его друзьям, чтобы они нажали «Войти по коду» и вставили его.`);
+  }
+
+  function openConnectModal() {
+    document.getElementById('connectModal').classList.add('open');
+    document.getElementById('friendIdInput').focus();
+  }
+
+  function closeConnectModal() {
+    document.getElementById('connectModal').classList.remove('open');
+  }
+
+  function connectToFriend() {
+    const fId = document.getElementById('friendIdInput').value.trim();
+    if (!fId || fId === myId || connections[fId]) return;
+    const conn = peer.connect(fId);
+    setupDataConnection(conn);
+    document.getElementById('friendIdInput').value = '';
+    closeConnectModal();
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+</script>
+</body>
+</html>
